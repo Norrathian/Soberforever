@@ -1,5 +1,5 @@
-/* Soberforever service worker — offline cache + tap-to-apply updates (app v1.23) */
-const CACHE = 'soberforever-v24';
+/* Soberforever service worker — offline cache + tap-to-apply updates (app v1.24) */
+const CACHE = 'soberforever-v25';
 const ASSETS = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './walks.json'];
 self.addEventListener('install', e => {
   // No automatic skipWaiting: a new version waits until the user taps

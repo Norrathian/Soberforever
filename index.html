@@ -1001,6 +1001,62 @@
 
     </div>
 
+    <div class="jsec" data-sec="fitness-plan">
+      <h2 class="jsec-h">&#x1F3AF; Weight &amp; food</h2>
+    <div class="card">
+      <h2>&#x1F3AF; Weight &amp; food — the road to 175</h2>
+      <p class="muted" style="margin-top:0;">The gentle version of the plan: one weigh-in a week, one food number a day. No streaks, no red marks — a held week is a held line, and one day is always just data.</p>
+      <p style="font-weight:700; margin:12px 0 4px;">Weekly weigh-in</p>
+      <div class="stat3">
+        <div class="s"><div class="v" id="planWLatest">&mdash;</div><div class="k">latest</div></div>
+        <div class="s"><div class="v" id="planWLost">&mdash;</div><div class="k">lost so far</div></div>
+        <div class="s"><div class="v" id="planWToGo">&mdash;</div><div class="k">to go</div></div>
+      </div>
+      <div style="background:var(--bg2); border:1px solid var(--line); border-radius:999px; height:14px; overflow:hidden; margin-top:10px;">
+        <div id="planWBarFill" style="height:100%; width:0%; background:var(--good); border-radius:999px;"></div>
+      </div>
+      <p class="muted mt8" id="planWProgress" style="margin-bottom:0;"></p>
+      <p class="muted" id="planWPace" style="margin:6px 0 0;"></p>
+      <div class="row mt12">
+        <input type="date" id="planWDate" style="flex:1; min-width:130px;">
+        <input type="number" id="planWVal" min="0" step="0.1" inputmode="decimal" placeholder="Weight" style="flex:1; min-width:90px;">
+        <span class="muted" id="planWUnit">lbs</span>
+        <button id="planWAdd" class="small">Log</button>
+        <button id="planWCancelEdit" class="small ghost hidden">Cancel</button>
+      </div>
+      <p class="muted mt8" style="margin-bottom:0;">Same list as the Body card above — it's one weigh-in log, shown in both places. One entry per day: logging a date you already have updates it.</p>
+      <div id="planWList" class="mt8"></div>
+      <div style="border-top:1px solid var(--line); margin-top:14px; padding-top:6px;">
+        <p style="font-weight:700; margin:8px 0 4px;">Daily food tally</p>
+        <p class="muted" style="margin:0 0 8px;">One number: everything you ate that day. The floor is 1,800 — eat at least that. The target is 2,000. Your deficit is your estimated burn minus what you ate.</p>
+        <div class="row">
+          <input type="date" id="planCDate" style="flex:1; min-width:130px;">
+          <input type="number" id="planCVal" min="0" step="1" inputmode="numeric" placeholder="Calories eaten" style="flex:1; min-width:110px;">
+          <button id="planCAdd" class="small">Save</button>
+        </div>
+        <label style="display:flex; align-items:center; gap:8px; margin-top:8px;">
+          <input type="checkbox" id="planCWalk" style="width:auto;">
+          <span>Extra walk that day <span class="muted">(adds ~110 kcal to the burn)</span></span>
+        </label>
+        <p id="planCStatus" style="margin:10px 0 0; font-weight:700;"></p>
+        <p class="muted" id="planCDeficit" style="margin:4px 0 0;"></p>
+        <div class="stat3 mt12">
+          <div class="s"><div class="v" id="planCAvg">&mdash;</div><div class="k">avg intake, last 7 days</div></div>
+          <div class="s"><div class="v" id="planCWeekDef">&mdash;</div><div class="k">deficit, last 7 days</div></div>
+          <div class="s"><div class="v" id="planCPace">&mdash;</div><div class="k">implied pace</div></div>
+        </div>
+        <p class="muted mt8" id="planCWeekNote" style="margin-bottom:0;"></p>
+        <div class="row mt12">
+          <span class="muted">Estimated daily burn</span>
+          <input type="number" id="planBurn" min="0" step="10" inputmode="numeric" style="width:100px;">
+          <span class="muted">kcal — an estimate; it drops ~100 per 10 lb lost, so re-check it as you go</span>
+        </div>
+        <div id="planCList" class="mt8"></div>
+      </div>
+    </div>
+
+    </div>
+
     <div class="jsec" data-sec="fitness-health">
       <h2 class="jsec-h">&#x1F4C8; Health together</h2>
     <div class="card">
@@ -5019,6 +5075,273 @@ $("wAdd").addEventListener("click", function(){
   saveState(); renderWeight(); checkBodyMilestones();
 });
 
+/* ============ WEIGHT & FOOD — THE ROAD TO 175 (v1.24) ============
+   James's plan (Nov 29, 2026). Weigh-ins reuse the Body card's store
+   (state.weighIns / state.goalWeight) — one list, two views, nothing
+   duplicated. Seeded once: 210 lb on 2026-11-29, goal 175, only when
+   the list / goal are empty. The food tally is its own localStorage
+   map, one number per day, read against the plan's floor (1,800) and
+   target (2,000). Deficit = estimated burn − intake; the burn figure
+   is a single editable estimate (default ~2,500 kcal at 210 lb,
+   dropping ~100 per 10 lb lost). An extra-walk day adds ~110 kcal to
+   that day's burn. Gentle wording only: no streaks, no shame — a held
+   week is a held line, and one day is always just data. */
+const PLAN_GOAL_LB = 175;
+const PLAN_CAL_FLOOR = 1800, PLAN_CAL_TARGET = 2000;
+const PLAN_WALK_KCAL = 110;
+const PLAN_CAL_KEY = "sf_plan_calories";
+const PLAN_BURN_KEY = "sf_plan_burn";
+function planLoadCals(){
+  try{ return JSON.parse(localStorage.getItem(PLAN_CAL_KEY) || "{}") || {}; }catch(e){ return {}; }
+}
+function planSaveCals(m){
+  try{ localStorage.setItem(PLAN_CAL_KEY, JSON.stringify(m)); }catch(e){}
+}
+function planBurn(){
+  try{
+    var v = parseInt(localStorage.getItem(PLAN_BURN_KEY) || "", 10);
+    return (v > 0) ? v : 2500;
+  }catch(e){ return 2500; }
+}
+function planEnsureSeed(){
+  var changed = false;
+  var seeded = false;
+  try{ seeded = !!localStorage.getItem("sf_plan_seeded"); }catch(e){}
+  if(state.weighIns && state.weighIns.length){
+    if(!seeded){ try{ localStorage.setItem("sf_plan_seeded", "1"); }catch(e){} }
+  } else if(!seeded){
+    var d = keyToDate("2026-11-29");
+    state.weighIns = [{id:uid(), date:"2026-11-29", ts:d.getTime(), w:210, waist:null}];
+    try{ localStorage.setItem("sf_plan_seeded", "1"); }catch(e){}
+    changed = true;
+  }
+  if(!(state.goalWeight > 0)){ state.goalWeight = PLAN_GOAL_LB; changed = true; }
+  if(changed) saveState();
+}
+function planFmt1(lbsVal){
+  var v = toDisplay(lbsVal);
+  return Math.round(v*10)/10;
+}
+var planWEditId = null;
+function planWResetEdit(){
+  planWEditId = null;
+  $("planWAdd").textContent = "Log";
+  $("planWCancelEdit").classList.add("hidden");
+}
+function renderPlan(){
+  if(!$("planWList")) return;
+  planEnsureSeed();
+  var unit = weightUnit();
+  $("planWUnit").textContent = unit;
+  if(!planWEditId && !$("planWDate").value) $("planWDate").value = todayKey();
+  var items = state.weighIns.slice().sort(function(a,b){ return a.ts - b.ts; });
+  var first = items[0], last = items[items.length-1];
+  var goal = state.goalWeight > 0 ? state.goalWeight : PLAN_GOAL_LB;
+  if(last){
+    $("planWLatest").textContent = fmtWn(last.w) + " " + unit;
+    var lost = first.w - last.w;
+    $("planWLost").textContent = (lost >= 0 ? fmtWn(lost) : "+" + fmtWn(-lost)) + " " + unit;
+    $("planWToGo").textContent = fmtWn(Math.max(0, last.w - goal)) + " " + unit;
+    var totalSpan = first.w - goal;
+    var pct = totalSpan > 0 ? Math.max(0, Math.min(100, (first.w - last.w)/totalSpan*100)) : 100;
+    $("planWBarFill").style.width = pct + "%";
+    if(last.w <= goal){
+      $("planWProgress").textContent = "Started at " + fmtWn(first.w) + " " + unit + " — latest " + fmtWn(last.w) + " " + unit + ", at or under the " + fmtWn(goal) + " " + unit + " goal. The plan now is holding the line.";
+    } else {
+      $("planWProgress").textContent = "Started at " + fmtWn(first.w) + " " + unit + " — latest " + fmtWn(last.w) + " " + unit + ", goal " + fmtWn(goal) + " " + unit + ". " + fmtWn(Math.max(0, first.w - last.w)) + " " + unit + " down, " + fmtWn(last.w - goal) + " to go.";
+    }
+    var paceEl = $("planWPace");
+    if(items.length < 2){
+      paceEl.textContent = "Log your next weigh-in in about a week — your pace will show up here.";
+    } else {
+      var days = (last.ts - first.ts)/86400000;
+      if(days < 3){
+        paceEl.textContent = "Those weigh-ins are close together — give it about a week and your pace will show up here.";
+      } else {
+        var pace = (first.w - last.w)/(days/7);
+        var paceTxt = "about " + planFmt1(Math.abs(pace)) + " " + unit + "/week";
+        if(pace >= 1 && pace <= 1.25) paceEl.textContent = "Pace: " + paceTxt + " — right in the plan's healthy band (1–1.25 lb/week).";
+        else if(pace > 1.25 && pace <= 1.75) paceEl.textContent = "Pace: " + paceTxt + " — a touch ahead of the plan's band. No need to chase it.";
+        else if(pace > 1.75) paceEl.textContent = "Pace: " + paceTxt + " — faster than planned. Make sure you're eating at least the 1,800 floor.";
+        else if(pace > 0.25) paceEl.textContent = "Pace: " + paceTxt + " — a little under the band, and that's fine. Steady is the whole idea.";
+        else if(pace > -0.25) paceEl.textContent = "Holding steady so far — a held line is still a line held.";
+        else paceEl.textContent = "Up a little since the start — that's data, not a verdict. The week-to-week trend is what counts.";
+      }
+    }
+  }
+  var wl = $("planWList");
+  wl.innerHTML = "";
+  items.slice().reverse().slice(0,10).forEach(function(p, ri){
+    var sortedIdx = items.length - 1 - ri;
+    var prev = sortedIdx > 0 ? items[sortedIdx-1] : null;
+    var div = document.createElement("div");
+    div.className = "item";
+    var deltaTxt = "";
+    if(prev){
+      var d = p.w - prev.w;
+      if(Math.abs(d) < 0.05) deltaTxt = " · same as last time";
+      else if(d < 0) deltaTxt = " · −" + planFmt1(-d) + " " + unit + " since last time";
+      else deltaTxt = " · +" + planFmt1(d) + " " + unit + " since last time — just data";
+    }
+    div.innerHTML = '<div class="meta">' + esc(fmtDate(p.date)) + '</div><div style="font-weight:700;">' + fmtWn(p.w) + " " + esc(unit) + esc(deltaTxt) + "</div>";
+    var acts = document.createElement("div");
+    acts.className = "actions";
+    var ed = document.createElement("button");
+    ed.className = "small ghost"; ed.textContent = "Edit";
+    ed.addEventListener("click", function(){
+      planWEditId = p.id;
+      $("planWDate").value = p.date;
+      $("planWVal").value = planFmt1(p.w);
+      $("planWAdd").textContent = "Save";
+      $("planWCancelEdit").classList.remove("hidden");
+      ensureSectionOpen($("planWVal"));
+      $("planWVal").focus();
+    });
+    var del = document.createElement("button");
+    del.className = "small ghost"; del.textContent = "Delete";
+    del.addEventListener("click", function(){
+      if(!confirm("Delete this weigh-in?")) return;
+      state.weighIns = state.weighIns.filter(function(q){ return q.id !== p.id; });
+      if(planWEditId === p.id) planWResetEdit();
+      saveState(); renderPlan(); renderWeight();
+    });
+    acts.appendChild(ed); acts.appendChild(del);
+    div.appendChild(acts); wl.appendChild(div);
+  });
+  renderPlanCals();
+}
+$("planWAdd").addEventListener("click", function(){
+  var v = parseFloat($("planWVal").value);
+  if(!(v > 0)){ alert("Enter a weight first."); return; }
+  var k = $("planWDate").value || todayKey();
+  var lbs = toLbs(v);
+  if(planWEditId){
+    state.weighIns.forEach(function(p){
+      if(p.id === planWEditId){ p.w = lbs; p.date = k; p.ts = keyToDate(k).getTime(); }
+    });
+    planWResetEdit();
+  } else {
+    var existing = null;
+    state.weighIns.forEach(function(p){ if(p.date === k) existing = p; });
+    if(existing) existing.w = lbs;
+    else state.weighIns.push({id:uid(), date:k, ts:keyToDate(k).getTime(), w:lbs, waist:null});
+  }
+  $("planWVal").value = "";
+  saveState(); renderPlan(); renderWeight(); checkBodyMilestones();
+});
+$("planWCancelEdit").addEventListener("click", function(){
+  planWResetEdit();
+  $("planWVal").value = "";
+});
+function planCalStatus(kcal){
+  if(kcal < PLAN_CAL_FLOOR) return "Under your floor — eat a bit more. The floor is there for a reason.";
+  if(kcal <= PLAN_CAL_TARGET) return "In the zone — right where the plan wants the day.";
+  return "Over target — one day is just data. The week is what counts.";
+}
+function planCalStatusShort(kcal){
+  if(kcal < PLAN_CAL_FLOOR) return "under floor";
+  if(kcal <= PLAN_CAL_TARGET) return "in the zone";
+  return "over target";
+}
+function renderPlanCals(){
+  if(!$("planCList")) return;
+  var m = planLoadCals();
+  var burn = planBurn();
+  if(document.activeElement !== $("planBurn")) $("planBurn").value = burn;
+  if(!$("planCDate").value) $("planCDate").value = todayKey();
+  var sel = $("planCDate").value || todayKey();
+  var entry = m[sel];
+  if(entry){
+    $("planCStatus").textContent = planCalStatus(entry.kcal);
+    var dayBurn = burn + (entry.walk ? PLAN_WALK_KCAL : 0);
+    var def = dayBurn - entry.kcal;
+    if(def > 0) $("planCDeficit").textContent = "Estimated deficit: ~" + def.toLocaleString() + " kcal (burn ~" + dayBurn.toLocaleString() + " − food " + entry.kcal.toLocaleString() + ").";
+    else if(def === 0) $("planCDeficit").textContent = "About even — burn and food matched today.";
+    else $("planCDeficit").textContent = "About " + Math.abs(def).toLocaleString() + " kcal over the burn estimate — one day is just data.";
+  } else {
+    $("planCStatus").textContent = "Nothing logged for this day yet.";
+    $("planCDeficit").textContent = "";
+  }
+  /* Last 7 calendar days: average intake, total deficit, implied pace.
+     Only logged days count — an unlogged day is not a zero. */
+  var sumK = 0, sumDef = 0, nLogged = 0;
+  for(var i = 0; i < 7; i++){
+    var d = new Date(); d.setDate(d.getDate() - i);
+    var e = m[localKey(d)];
+    if(e){ sumK += e.kcal; sumDef += burn + (e.walk ? PLAN_WALK_KCAL : 0) - e.kcal; nLogged++; }
+  }
+  if(nLogged){
+    $("planCAvg").textContent = Math.round(sumK/nLogged).toLocaleString();
+    $("planCWeekDef").textContent = (sumDef > 0 ? "~" : "") + sumDef.toLocaleString();
+    var wkPace = sumDef/3500;
+    $("planCPace").textContent = "~" + (Math.round(wkPace*10)/10) + " lb/wk";
+    var note = "From " + nLogged + " logged day" + (nLogged === 1 ? "" : "s") + " in the last 7 — unlogged days aren't counted as zero. ";
+    if(wkPace >= 1 && wkPace <= 1.25) note += "That pace sits right in the plan's band (1–1.25 lb/week).";
+    else if(wkPace > 1.25) note += "Ahead of the band — no need to push it harder.";
+    else if(wkPace > 0) note += "A gentler pace than the band — and that's fine. Steady wins.";
+    else note += "Roughly maintenance this week — a held line is a line held.";
+    $("planCWeekNote").textContent = note;
+  } else {
+    $("planCAvg").textContent = "—"; $("planCWeekDef").textContent = "—"; $("planCPace").textContent = "—";
+    $("planCWeekNote").textContent = "Log a few days and the weekly picture shows up here — the plan runs on the weekly average, not perfect days.";
+  }
+  var cl = $("planCList");
+  cl.innerHTML = "";
+  Object.keys(m).sort().reverse().slice(0,7).forEach(function(k){
+    var e = m[k];
+    var dayBurn = burn + (e.walk ? PLAN_WALK_KCAL : 0);
+    var def = dayBurn - e.kcal;
+    var div = document.createElement("div");
+    div.className = "item";
+    div.innerHTML = '<div class="meta">' + esc(fmtDate(k)) + '</div><div style="font-weight:700;">' + e.kcal.toLocaleString() + " kcal · " + esc(planCalStatusShort(e.kcal)) + "</div>" +
+      '<div class="meta">burn ~' + dayBurn.toLocaleString() + (e.walk ? " (extra walk +" + PLAN_WALK_KCAL + ")" : "") + " · " +
+      (def > 0 ? "deficit ~" + def.toLocaleString() + " kcal" : (def === 0 ? "about even" : "over by ~" + Math.abs(def).toLocaleString() + " kcal — just data")) + "</div>";
+    var acts = document.createElement("div");
+    acts.className = "actions";
+    var ed = document.createElement("button");
+    ed.className = "small ghost"; ed.textContent = "Edit";
+    ed.addEventListener("click", function(){
+      $("planCDate").value = k;
+      $("planCVal").value = e.kcal;
+      $("planCWalk").checked = !!e.walk;
+      renderPlanCals();
+      ensureSectionOpen($("planCVal"));
+      $("planCVal").focus();
+    });
+    var del = document.createElement("button");
+    del.className = "small ghost"; del.textContent = "Delete";
+    del.addEventListener("click", function(){
+      if(!confirm("Delete this day's food tally?")) return;
+      var mm = planLoadCals();
+      delete mm[k];
+      planSaveCals(mm);
+      renderPlanCals();
+    });
+    acts.appendChild(ed); acts.appendChild(del);
+    div.appendChild(acts); cl.appendChild(div);
+  });
+}
+$("planCAdd").addEventListener("click", function(){
+  var v = parseInt($("planCVal").value, 10);
+  if(!(v > 0)){ alert("Enter the day's calorie total first."); return; }
+  var k = $("planCDate").value || todayKey();
+  var m = planLoadCals();
+  m[k] = {kcal:v, walk:$("planCWalk").checked};
+  planSaveCals(m);
+  renderPlanCals();
+});
+$("planCDate").addEventListener("change", function(){
+  var m = planLoadCals();
+  var e = m[$("planCDate").value || todayKey()];
+  if(e){ $("planCVal").value = e.kcal; $("planCWalk").checked = !!e.walk; }
+  renderPlanCals();
+});
+$("planBurn").addEventListener("change", function(){
+  var v = parseInt($("planBurn").value, 10);
+  if(v > 0){ try{ localStorage.setItem(PLAN_BURN_KEY, String(v)); }catch(e){} }
+  renderPlanCals();
+});
+
 /* ============ BODY MILESTONES ============
    Same pattern as the fitness badges: threshold, once, queued celebration.
    Thresholds match ByeBelly's — first weigh-in vs latest, 5 lb and 1 inch. */
@@ -7785,6 +8108,7 @@ function renderAll(){
   renderPatterns();
   renderPatternTags();
   renderWeight();
+  renderPlan();
   renderSleep();
   renderHabits();
   renderWater();
@@ -7812,9 +8136,9 @@ setInterval(function(){
 setInterval(function(){ checkChips(); checkCombBadges(); checkLetters(); checkFitnessBadges(); checkSmokeBadges(); checkBodyMilestones(); }, 60000);
 </script>
 <script>
-// PWA (v1.23): offline service worker + install prompt + tap-to-apply updates.
+// PWA (v1.24): offline service worker + install prompt + tap-to-apply updates.
 // Added 2026-10-20. Self-contained: does not modify the main app script.
-const SF_APP_VERSION='1.23';
+const SF_APP_VERSION='1.24';
 try{var _sv=document.getElementById('sfVerSetup'); if(_sv)_sv.textContent=SF_APP_VERSION;}catch(e){}
 let sfReg=null, sfWaiting=null, sfReloading=false, sfPrompt=null;
 function sfShowBanner(){var b=document.getElementById('sfUpdateBanner'); if(b)b.style.display='block';}
