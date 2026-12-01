@@ -1,11 +1,17 @@
 {
   "days": [
     {
-      "date": "2026-11-30",
-      "kcal": 1605,
-      "miles": 0.8,
+      "date": "2026-12-01",
+      "kcal": 522,
+      "miles": 0.0,
       "partial": true,
-      "steps": 2110
+      "steps": 105
+    },
+    {
+      "date": "2026-11-30",
+      "kcal": 1885,
+      "miles": 0.9,
+      "steps": 2514
     },
     {
       "date": "2026-11-29",
@@ -316,5 +322,5 @@
   ],
   "note": "Per-day totals only: steps, miles, kcal.",
   "source": "Google Fit via Health Connect",
-  "updated": "2026-11-30T21:22:00-08:00"
+  "updated": "2026-12-01T10:00:36-08:00"
 }
