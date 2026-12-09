@@ -1,6 +1,13 @@
 {
  "days": [
   {
+   "date": "2026-12-09",
+   "kcal": 1475,
+   "miles": 1.9,
+   "partial": true,
+   "steps": 4605
+  },
+  {
    "date": "2026-12-08",
    "kcal": 1901,
    "miles": 0.6,
