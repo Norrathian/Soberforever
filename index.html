@@ -7205,8 +7205,10 @@ function renderAdvent(){
       '<p><b>\uD83C\uDF84 The season:</b> ' + esc(c.moment) + "</p>" +
       '<p><b>\u2764\uFE0F For today:</b> ' + esc(c.reason) + "</p>" +
       (collected
-        ? '<p class="muted" style="margin-bottom:0;">\u2605 Collected \u2014 banked in your December.</p>'
-        : '<button type="button" class="small" data-advcollect="' + adventOpenDay + '">Collect this win</button>') +
+        ? '<p class="muted" style="margin-bottom:0;">\u2605 Collected \u2014 banked in your December.</p>' +
+          '<button type="button" class="small ghost" style="margin-top:8px;" data-advuncollect="' + adventOpenDay + '">Undo</button>'
+        : '<button type="button" class="small" data-advcollect="' + adventOpenDay + '">Collect this win</button>' +
+          ((rec && rec.opened) ? '<p style="margin:10px 0 0;"><button type="button" class="small ghost" data-advclose="' + adventOpenDay + '">Opened by mistake? Close it again</button></p>' : "")) +
       "</div>";
   } else if(adventNotice){
     h += '<p class="muted center" style="margin:12px 0 0;">' + esc(adventNotice) + "</p>";
@@ -7235,6 +7237,23 @@ function adventCollect(n){
   if(!rec.opened) rec.opened = Date.now();
   rec.collected = true;
   adventStore(true)[n] = rec;
+  saveState();
+  renderAdvent();
+}
+function adventUncollect(n){
+  /* An accidental tap is never a life sentence. Only this door, only this
+     season, and the opened record stays exactly as it was. */
+  const rec = adventRec(n);
+  if(!rec) return;
+  delete rec.collected;
+  saveState();
+  renderAdvent();
+}
+function adventCloseDoor(n){
+  const store = adventStore(false);
+  if(!store[n]) return;
+  delete store[n];
+  adventOpenDay = 0;
   saveState();
   renderAdvent();
 }
@@ -7303,6 +7322,10 @@ $("adventBody").addEventListener("click", function(e){
     if(day){ adventDoorTap(+day); return; }
     const col = t.getAttribute("data-advcollect");
     if(col){ adventCollect(+col); return; }
+    const uncol = t.getAttribute("data-advuncollect");
+    if(uncol){ adventUncollect(+uncol); return; }
+    const close = t.getAttribute("data-advclose");
+    if(close){ adventCloseDoor(+close); return; }
     if(t.getAttribute("data-advkeepsake")){ downloadAdventKeepsake(); return; }
     t = t.parentNode;
   }
@@ -7522,8 +7545,10 @@ function renderSeasons(){
         "<p><b>🎁 Today's tiny win:</b> " + esc(seasonWin(season, occ.key, openDay)) + "</p>" +
         (season.why ? "<p><b>❤️ Why this stretch:</b> " + esc(season.why) + "</p>" : "") +
         (collected
-          ? '<p class="muted" style="margin-bottom:0;">★ Collected — banked in this stretch.</p>'
-          : '<button type="button" class="small" data-season-collect="' + esc(season.id) + "|" + openDay + '">Collect this win</button>') +
+          ? '<p class="muted" style="margin-bottom:0;">★ Collected — banked in this stretch.</p>' +
+            '<button type="button" class="small ghost" style="margin-top:8px;" data-season-uncollect="' + esc(season.id) + "|" + openDay + '">Undo</button>'
+          : '<button type="button" class="small" data-season-collect="' + esc(season.id) + "|" + openDay + '">Collect this win</button>' +
+            ((rec && rec.opened) ? '<p style="margin:10px 0 0;"><button type="button" class="small ghost" data-season-close="' + esc(season.id) + "|" + openDay + '">Opened by mistake? Close it again</button></p>' : "")) +
         "</div>";
     } else if(seasonNotices[season.id]){
       h += '<p class="muted center" style="margin:12px 0 0;">' + esc(seasonNotices[season.id]) + "</p>";
@@ -7557,6 +7582,24 @@ function seasonCollect(id, n){
   if(!store[n] || typeof store[n] !== "object") store[n] = {};
   if(!store[n].opened) store[n].opened = Date.now();
   store[n].collected = true;
+  saveState(); renderSeasons();
+}
+function seasonUncollect(id, n){
+  /* Only this door, only this occurrence; the opened record stays put. */
+  const season = seasonById(id); if(!season) return;
+  const occ = seasonOccurrence(season, new Date()); if(!occ) return;
+  const rec = seasonDoorStore(season, occ.key, false)[n];
+  if(!rec) return;
+  delete rec.collected;
+  saveState(); renderSeasons();
+}
+function seasonCloseDoor(id, n){
+  const season = seasonById(id); if(!season) return;
+  const occ = seasonOccurrence(season, new Date()); if(!occ) return;
+  const store = seasonDoorStore(season, occ.key, false);
+  if(!store[n]) return;
+  delete store[n];
+  seasonOpenPanels[id] = 0;
   saveState(); renderSeasons();
 }
 function downloadSeasonKeepsake(id){
@@ -7618,6 +7661,10 @@ $("seasonsToday").addEventListener("click", function(e){
     if(door){ const p = door.split("|"); seasonDoorTap(p[0], +p[1]); return; }
     const col = t.getAttribute("data-season-collect");
     if(col){ const p = col.split("|"); seasonCollect(p[0], +p[1]); return; }
+    const uncol = t.getAttribute("data-season-uncollect");
+    if(uncol){ const p = uncol.split("|"); seasonUncollect(p[0], +p[1]); return; }
+    const close = t.getAttribute("data-season-close");
+    if(close){ const p = close.split("|"); seasonCloseDoor(p[0], +p[1]); return; }
     const keep = t.getAttribute("data-season-keepsake");
     if(keep){ downloadSeasonKeepsake(keep); return; }
     t = t.parentNode;
@@ -8687,7 +8734,7 @@ setInterval(function(){ checkChips(); checkCombBadges(); checkLetters(); checkFi
 <script>
 // PWA (v1.25): offline service worker + install prompt + tap-to-apply updates.
 // Added 2026-10-20. Self-contained: does not modify the main app script.
-const SF_APP_VERSION='1.25';
+const SF_APP_VERSION='1.26';
 try{var _sv=document.getElementById('sfVerSetup'); if(_sv)_sv.textContent=SF_APP_VERSION;}catch(e){}
 let sfReg=null, sfWaiting=null, sfReloading=false, sfPrompt=null;
 function sfShowBanner(){var b=document.getElementById('sfUpdateBanner'); if(b)b.style.display='block';}
