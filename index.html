@@ -362,6 +362,8 @@
       <div id="adventBody"></div>
     </div>
 
+    <div id="seasonsToday"></div>
+
     <div class="card">
       <h2>&#x1F4C5; Next meeting</h2>
       <p class="muted center" id="meetNameLabel" style="margin:0 0 4px;"></p>
@@ -1466,6 +1468,68 @@
       </select>
     </div>
 
+    <div class="card" id="setSeasonsCard" data-sec="settings-seasons">
+      <h2>&#x1F331; Your seasons</h2>
+      <p class="muted">Name a stretch of time you want to walk through on purpose &mdash; a holiday, a hard month, the first 30 days. The Today tab will stand next to you through it, one small door at a time. Missed days open late. No streaks, no pressure.</p>
+      <div id="seasonList"></div>
+      <h3 id="seasonFormTitle">Add a season</h3>
+      <label class="lbl" for="seasonPreset">Start from a preset (optional)</label>
+      <select id="seasonPreset">
+        <option value="">My own season</option>
+        <option value="hanukkah">Hanukkah &mdash; 8 nights</option>
+        <option value="ramadan">Ramadan &mdash; 30 days</option>
+        <option value="lent">Lent &mdash; 40 days</option>
+        <option value="january">Dry January &mdash; 31 days</option>
+        <option value="first30">First 30 days</option>
+      </select>
+      <p class="muted" id="seasonPresetHint" style="margin:4px 0 0;"></p>
+      <div class="grid2">
+        <div>
+          <label class="lbl" for="seasonName">Name</label>
+          <input type="text" id="seasonName" maxlength="60" placeholder="e.g. Dad's month">
+        </div>
+        <div>
+          <label class="lbl" for="seasonIcon">Icon</label>
+          <select id="seasonIcon">
+            <option value="🌱">🌱 Sprout</option>
+            <option value="⭐">⭐ Star</option>
+            <option value="🕯️">🕯️ Candle</option>
+            <option value="🕎">🕎 Menorah</option>
+            <option value="🌙">🌙 Moon</option>
+            <option value="💛">💛 Heart</option>
+            <option value="🧭">🧭 Compass</option>
+            <option value="🏔️">🏔️ Mountain</option>
+            <option value="🌊">🌊 Wave</option>
+            <option value="🔥">🔥 Flame</option>
+            <option value="🌿">🌿 Leaves</option>
+            <option value="📅">📅 Calendar</option>
+          </select>
+        </div>
+      </div>
+      <div class="grid2">
+        <div>
+          <label class="lbl" for="seasonStart">Starts</label>
+          <input type="date" id="seasonStart">
+        </div>
+        <div>
+          <label class="lbl" for="seasonLength">Length (days)</label>
+          <input type="number" id="seasonLength" min="1" max="366" step="1" inputmode="numeric" value="30">
+        </div>
+      </div>
+      <label class="lbl" for="seasonWhy">Why this stretch matters (one line, shown on the card)</label>
+      <input type="text" id="seasonWhy" maxlength="140" placeholder="e.g. Get through this month clear-headed.">
+      <label class="lbl" for="seasonRepeat">How often</label>
+      <select id="seasonRepeat">
+        <option value="once">Just this once</option>
+        <option value="yearly">Every year, same dates</option>
+      </select>
+      <p class="muted" id="seasonFormMsg" style="margin:8px 0 0;"></p>
+      <div class="row mt8">
+        <button id="seasonSave" class="small">Save season</button>
+        <button id="seasonCancel" class="small ghost hidden">Cancel editing</button>
+      </div>
+    </div>
+
     <div class="card" id="setRemindersCard" data-sec="settings-reminders">
       <h2>&#x1F4C5; Reminders</h2>
       <p class="muted">Download calendar reminders that repeat daily. They work with any calendar app.</p>
@@ -1699,7 +1763,7 @@ function defaultState(){
     pocketIdx:0,
     weeklyFocus:null, sundayReviews:[], dailyPhotos:[],
     activities:[], fitnessGoals:{daysPerWeek:0,distPerWeek:0}, distUnit:"mi",
-    smoke:defaultSmoke(), advent:{}
+    smoke:defaultSmoke(), advent:{}, seasons:[]
   };
 }
 /* Audit cleanup (Part A, item 1): the old "Proof it's working" wall
@@ -1726,6 +1790,47 @@ function migrateEvidenceToTimeline(s){
   });
   s.evidence = [];
 }
+
+/* Advent storage surgery (v1.25): doors used to live flat by day number,
+   so next December would have arrived already opened. They now belong to
+   their season ("2026": {1:{...}, ...}). This migration is deliberately
+   narrow and idempotent: only flat door keys 1-25 move, timestamps and
+   collected flags are preserved exactly, and running it again finds no
+   flat doors and does nothing. The season comes from the doors' own opened
+   timestamps when they have them (early January still belongs to the
+   December just passed), so an old export imported next year lands in the
+   right December too. Advent's content, phases, and rendering are untouched. */
+function adventSeasonForDate(d){
+  return String(d.getMonth() === 0 ? d.getFullYear() - 1 : d.getFullYear());
+}
+function migrateAdventState(s){
+  if(!s || !s.advent || typeof s.advent !== "object") return;
+  const flat = [];
+  for(let n=1;n<=25;n++){
+    const r = s.advent[n];
+    if(r && typeof r === "object") flat.push([n,r]);
+  }
+  if(!flat.length) return;
+  let season = null;
+  for(let i=0;i<flat.length && !season;i++){
+    const t = flat[i][1].opened;
+    if(t && isFinite(t)) season = adventSeasonForDate(new Date(t));
+  }
+  if(!season) season = adventSeasonForDate(new Date());
+  if(!s.advent[season] || typeof s.advent[season] !== "object") s.advent[season] = {};
+  flat.forEach(function(pair){
+    const n = pair[0], old = pair[1], cur = s.advent[season][n];
+    if(!cur || typeof cur !== "object"){
+      s.advent[season][n] = old;
+    } else {
+      /* A season door already exists (shouldn't happen on a real upgrade):
+         keep the earliest opening and never un-collect a win. */
+      if(old.opened && (!cur.opened || old.opened < cur.opened)) cur.opened = old.opened;
+      if(old.collected) cur.collected = true;
+    }
+    delete s.advent[n];
+  });
+}
 function loadState(){
   try{
     const raw = localStorage.getItem(LS_KEY);
@@ -1734,6 +1839,7 @@ function loadState(){
     if(!s || typeof s !== "object" || s.v !== 1) return defaultState();
     const merged = Object.assign(defaultState(), s);
     migrateEvidenceToTimeline(merged);
+    migrateAdventState(merged);
     return merged;
   }catch(e){ return defaultState(); }
 }
@@ -4830,6 +4936,7 @@ $("importFile").addEventListener("change", function(e){
       if(!s || typeof s !== "object" || s.v !== 1) throw new Error("bad file");
       state = Object.assign(defaultState(), s);
       migrateEvidenceToTimeline(state);
+      migrateAdventState(state);
       applyTheme(); saveState(); renderAll();
       alert("Data imported.");
     }catch(err){ alert("That file doesn't look like a Soberforever backup."); }
@@ -7033,8 +7140,18 @@ function adventUnlockedThrough(phase){
   if(phase === "keepsake") return 25;
   return 0;
 }
+function adventSeason(){ return adventSeasonForDate(new Date()); }
+function adventStore(create){
+  if(!state.advent || typeof state.advent !== "object") state.advent = {};
+  const s = adventSeason();
+  if(!state.advent[s] || typeof state.advent[s] !== "object"){
+    if(!create) return {};
+    state.advent[s] = {};
+  }
+  return state.advent[s];
+}
 function adventRec(n){
-  const a = (state.advent && typeof state.advent === "object") ? state.advent[n] : null;
+  const a = adventStore(false)[n];
   return (a && typeof a === "object") ? a : null;
 }
 function adventOpenedCount(){
@@ -7109,7 +7226,7 @@ function adventDoorTap(n){
   adventOpenDay = n;
   if(!state.advent || typeof state.advent !== "object") state.advent = {};
   const rec = adventRec(n) || {};
-  if(!rec.opened){ rec.opened = Date.now(); state.advent[n] = rec; saveState(); }
+  if(!rec.opened){ rec.opened = Date.now(); adventStore(true)[n] = rec; saveState(); }
   renderAdvent();
 }
 function adventCollect(n){
@@ -7117,7 +7234,7 @@ function adventCollect(n){
   const rec = adventRec(n) || {};
   if(!rec.opened) rec.opened = Date.now();
   rec.collected = true;
-  state.advent[n] = rec;
+  adventStore(true)[n] = rec;
   saveState();
   renderAdvent();
 }
@@ -7190,6 +7307,436 @@ $("adventBody").addEventListener("click", function(e){
     t = t.parentNode;
   }
 });
+/* ============ YOUR SEASONS (v1.25) ============
+   A stretch of time James names on purpose — a holiday, a hard month, the
+   first 30 days — walked through a door at a time on the Today tab. This
+   sits alongside Sober Advent and never hides it: seasons in their window
+   stack cleanly under Advent, most recently started first, because testing
+   a season during Advent has to work. Same hold-don't-break rules: missed
+   doors open late, no streaks, no "you missed" language. Doors live per
+   occurrence (the year the occurrence starts, or "once"), so a yearly
+   season starts fresh and a window crossing New Year keeps its doors. */
+const SEASON_WINS = [
+  "Drink a full glass of water before anything else. Small, done, banked.",
+  "Step outside for two minutes and breathe like you mean it.",
+  "Make the bed. Future you walks into a room that looks handled.",
+  "Send one text you've been meaning to send. Short counts.",
+  "Take the long way somewhere today, just because you can.",
+  "Put one small thing in order — a drawer, a shelf, a bag. Ten minutes, tops.",
+  "Eat something real before the day gets loud.",
+  "Write down one good thing about this week. One line is enough.",
+  "Call or text somebody safe before you need to, not after.",
+  "Notice the first drink of the day — coffee, water, whatever it is. Really taste it.",
+  "Walk around the block once. No pace to hit, nowhere to be.",
+  "Charge your phone somewhere that isn't your hand for an hour.",
+  "Shower, clean shirt, shoes on. Sometimes the day starts from the outside in.",
+  "Name three things in the room that are exactly where they should be.",
+  "Do the smallest annoying task on your list. Just the smallest one.",
+  "Sit somewhere quiet for five minutes with nothing playing.",
+  "Thank somebody for something specific. Specific lands better.",
+  "Look at the sky for a full minute. It doesn't need anything from you.",
+  "Prep one thing tonight that makes tomorrow morning easier.",
+  "Stretch for two minutes. Your body carried you here; meet it halfway.",
+  "Play one song you love all the way through, doing nothing else.",
+  "Tidy the surface you look at most. A calm corner helps.",
+  "Write tomorrow's one must-do on paper. One. The rest is bonus.",
+  "Eat sitting down, without a screen, for one meal.",
+  "Step into daylight before noon if you can. Your clock will thank you.",
+  "Do one kind thing nobody will ever know about.",
+  "Check in on somebody who's been quiet lately.",
+  "Read your reason for quitting out loud, once, like you mean it.",
+  "Put your keys, wallet, and shoes where tomorrow-you expects them.",
+  "Take a photo of something ordinary that looks good today.",
+  "Say no to one thing that would cost you more than it gives.",
+  "Make a warm drink and finish it while it's still warm.",
+  "Move your body for ten minutes in any direction that feels honest.",
+  "Forgive yesterday for one specific thing. You don't have to carry all of it.",
+  "Ask for help with something small. Practice counts for the big asks.",
+  "Clean out one pocket, one bag, or one corner of the car.",
+  "Watch the light change for a few minutes — morning or evening, either works.",
+  "Write one sentence about who you're becoming. Present tense.",
+  "Go to bed fifteen minutes earlier than usual. That's a real deposit.",
+  "Hum something while you work. Silly is allowed here.",
+  "Drink water with every meal today. Simple, steady, done.",
+  "Leave one place cleaner than you found it.",
+  "Text yourself one true good thing about today. You'll find it later.",
+  "Breathe out slower than you breathe in, five times, shoulders down.",
+  "Finish one thing you started this week, even imperfectly.",
+  "Stand in a doorway and stretch tall. You've earned your full height.",
+  "Pick tomorrow's clothes tonight. One less decision in the morning.",
+  "Listen to somebody all the way to the end of their sentence, then their next one.",
+  "Write down a craving you beat and what helped. That's a map for later.",
+  "Take the stairs, the slope, or the longer aisle once today.",
+  "Make your space smell good — coffee, soap, fresh air, whatever works.",
+  "Do one thing slowly on purpose. Tea counts. So does tying shoes.",
+  "Look at how far the counter has come, then close the app and live the day.",
+  "Keep one small promise to yourself before noon.",
+  "Rest without earning it first. Rest is part of the work.",
+  "End the day by naming one thing that went right, however small."
+];
+let seasonOpenPanels = {}; /* season id -> day number showing */
+let seasonNotices = {};
+let seasonEditingId = null;
+function seasonsList(){
+  if(!Array.isArray(state.seasons)) state.seasons = [];
+  return state.seasons.filter(function(x){ return x && typeof x === "object" && x.id && x.start; });
+}
+function seasonDateOnly(d){ return new Date(d.getFullYear(), d.getMonth(), d.getDate()); }
+function seasonDiffDays(a,b){ return Math.round((seasonDateOnly(a) - seasonDateOnly(b)) / 86400000); }
+function seasonStartInYear(startKey, year){
+  const p = String(startKey).split("-");
+  const m = Math.min(11, Math.max(0, (+p[1] || 1) - 1));
+  let d = Math.max(1, +p[2] || 1);
+  const last = new Date(year, m + 1, 0).getDate(); /* Feb 29 lands on Feb 28 off leap years */
+  if(d > last) d = last;
+  return new Date(year, m, d);
+}
+function seasonLength(season){
+  const n = parseInt(season.length, 10);
+  return isFinite(n) ? Math.min(366, Math.max(1, n)) : 1;
+}
+function seasonOccurrence(season, today){
+  today = seasonDateOnly(today || new Date());
+  const len = seasonLength(season);
+  const starts = [];
+  if(season.repeat === "yearly"){
+    for(let y = today.getFullYear() - 1; y <= today.getFullYear() + 1; y++)
+      starts.push({key:String(y), start:seasonStartInYear(season.start, y)});
+  } else {
+    starts.push({key:"once", start:keyToDate(season.start)});
+  }
+  const found = [];
+  starts.forEach(function(o){
+    const diff = seasonDiffDays(today, o.start);
+    let phase = null;
+    if(diff >= -7 && diff < 0) phase = "teaser";
+    else if(diff >= 0 && diff < len) phase = "active";
+    else if(diff >= len && diff <= len + 6) phase = "keepsake";
+    if(phase) found.push({key:o.key, start:o.start, diff:diff, phase:phase, length:len,
+      through: phase === "active" ? diff + 1 : (phase === "keepsake" ? len : 0)});
+  });
+  if(!found.length) return null;
+  const rank = {active:0, keepsake:1, teaser:2};
+  found.sort(function(a,b){ return rank[a.phase] - rank[b.phase] || b.start - a.start; });
+  return found[0];
+}
+function seasonDoorStore(season, occKey, create){
+  if(!season.doors || typeof season.doors !== "object") season.doors = {};
+  if(!season.doors[occKey] || typeof season.doors[occKey] !== "object"){
+    if(!create) return {};
+    season.doors[occKey] = {};
+  }
+  return season.doors[occKey];
+}
+function seasonHash(str){
+  let h = 2166136261;
+  for(let i=0;i<str.length;i++){ h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return h >>> 0;
+}
+function seasonWin(season, occKey, day){
+  /* Deterministic deal: the same season always deals the same doors, two
+     seasons don't feel identical, and long seasons cycle the pool without
+     the same win landing back to back across the seam. */
+  const pool = SEASON_WINS, n = pool.length;
+  const cycle = Math.floor((day - 1) / n), idx = (day - 1) % n;
+  function perm(c){
+    let a = seasonHash(season.id + "|" + occKey + "|" + c) || 1;
+    const order = [];
+    for(let i=0;i<n;i++) order.push(i);
+    for(let i=n-1;i>0;i--){
+      a = (Math.imul(a, 1664525) + 1013904223) >>> 0;
+      const j = a % (i + 1), t = order[i]; order[i] = order[j]; order[j] = t;
+    }
+    return order;
+  }
+  let order = perm(cycle);
+  if(cycle > 0 && order[0] === perm(cycle - 1)[n - 1]){
+    const t = order[0]; order[0] = order[1]; order[1] = t;
+  }
+  return pool[order[idx]];
+}
+function seasonOpenedCount(season, occ){
+  const store = seasonDoorStore(season, occ.key, false);
+  let c = 0;
+  for(let n=1;n<=occ.length;n++) if(store[n] && store[n].opened) c++;
+  return c;
+}
+function seasonKeepsakeLine(opened, len){
+  if(opened === 0) return "You made it through the whole stretch. The doors were never the point — you were.";
+  if(opened < len) return "You opened <b>" + opened + " of " + len + "</b> doors. Those " + opened + " counted, and so did every day you didn't need one.";
+  return "You opened <b>every one of the " + len + "</b> doors. Day by day, the whole way through.";
+}
+function renderSeasons(){
+  const wrap = $("seasonsToday");
+  if(!wrap) return;
+  const today = new Date();
+  const items = [];
+  seasonsList().forEach(function(season){
+    const occ = seasonOccurrence(season, today);
+    if(occ) items.push({season:season, occ:occ});
+  });
+  items.sort(function(a,b){ return b.occ.start - a.occ.start; });
+  wrap.innerHTML = items.map(function(item){
+    const season = item.season, occ = item.occ;
+    const store = seasonDoorStore(season, occ.key, false);
+    const end = new Date(occ.start); end.setDate(end.getDate() + occ.length - 1);
+    let h = '<div class="card" data-season-card="' + esc(season.id) + '"><h2>' +
+      esc(season.icon || "🌱") + " " + esc(season.name || "Your season") + "</h2>";
+    if(season.why) h += '<p class="reason" style="margin-top:0;">&ldquo;' + esc(season.why) + '&rdquo;</p>';
+    if(occ.phase === "teaser"){
+      const days = -occ.diff;
+      h += '<p class="muted" style="margin-top:0;">' + occ.length + (occ.length === 1 ? " day" : " days") +
+        ", one small door at a time — " + fmtShort(occ.start) + " to " + fmtShort(end) + ".</p>" +
+        '<p class="center" style="margin-bottom:2px;"><b>Starts ' + fmtShort(occ.start) + "</b> — " +
+        (days === 1 ? "tomorrow!" : "in " + days + " days.") + "</p>";
+    } else if(occ.phase === "active"){
+      h += '<p class="muted" style="margin-top:0;">Day ' + occ.through + " of " + occ.length +
+        ". Missed a day? Open it whenever — it will be right here waiting.</p>";
+    } else {
+      const opened = seasonOpenedCount(season, occ), alc = daysElapsed(), smkD = smokeDays();
+      h += '<div class="advpanel" style="margin-top:0;"><h3>' + esc(season.icon || "🌱") + " You came through it</h3>" +
+        "<p>" + seasonKeepsakeLine(opened, occ.length) + "</p>" +
+        "<p><b>" + alc + (alc === 1 ? " day" : " days") + " sober</b>" +
+        (smkD > 0 ? " • <b>" + smkD + (smkD === 1 ? " day" : " days") + " smoke-free</b>" : "") +
+        " — right through " + esc(season.name || "this stretch") + ".</p>" +
+        '<button type="button" class="small" data-season-keepsake="' + esc(season.id) + '">Download keepsake PNG</button></div>';
+    }
+    h += '<div class="advgrid">';
+    for(let n=1;n<=occ.length;n++){
+      const rec = store[n], opened = !!(rec && rec.opened), locked = n > occ.through;
+      let cls = "adv-door";
+      if(locked) cls += " locked";
+      else if(opened) cls += " done";
+      else if(occ.phase === "active" && n === occ.through) cls += " open";
+      const d = new Date(occ.start); d.setDate(d.getDate() + n - 1);
+      h += '<button type="button" class="' + cls + '" data-season-door="' + esc(season.id) + "|" + n +
+        '" aria-label="Day ' + n + ", " + fmtShort(d) + (locked ? ", locked" : "") + '">' + n +
+        (opened ? '<span class="adv-star">★</span>' : (locked ? '<span class="adv-star">🔒</span>' : "")) + "</button>";
+    }
+    h += "</div>";
+    const openDay = seasonOpenPanels[season.id] || 0;
+    if(openDay >= 1 && openDay <= occ.through){
+      const rec = store[openDay], collected = !!(rec && rec.collected);
+      const d = new Date(occ.start); d.setDate(d.getDate() + openDay - 1);
+      h += '<div class="advpanel"><h3>Day ' + openDay + " — " + fmtShort(d) + "</h3>" +
+        "<p><b>🎁 Today's tiny win:</b> " + esc(seasonWin(season, occ.key, openDay)) + "</p>" +
+        (season.why ? "<p><b>❤️ Why this stretch:</b> " + esc(season.why) + "</p>" : "") +
+        (collected
+          ? '<p class="muted" style="margin-bottom:0;">★ Collected — banked in this stretch.</p>'
+          : '<button type="button" class="small" data-season-collect="' + esc(season.id) + "|" + openDay + '">Collect this win</button>') +
+        "</div>";
+    } else if(seasonNotices[season.id]){
+      h += '<p class="muted center" style="margin:12px 0 0;">' + esc(seasonNotices[season.id]) + "</p>";
+    }
+    return h + "</div>";
+  }).join("");
+}
+function seasonById(id){
+  return seasonsList().find(function(x){ return x.id === id; }) || null;
+}
+function seasonDoorTap(id, n){
+  const season = seasonById(id); if(!season) return;
+  const occ = seasonOccurrence(season, new Date()); if(!occ) return;
+  if(n > occ.through){
+    seasonOpenPanels[id] = 0;
+    const d = new Date(occ.start); d.setDate(d.getDate() + n - 1);
+    seasonNotices[id] = "That door opens on " + fmtShort(d) + " — one day at a time.";
+    renderSeasons(); return;
+  }
+  seasonNotices[id] = "";
+  seasonOpenPanels[id] = n;
+  const store = seasonDoorStore(season, occ.key, true);
+  if(!store[n] || typeof store[n] !== "object") store[n] = {};
+  if(!store[n].opened){ store[n].opened = Date.now(); saveState(); }
+  renderSeasons();
+}
+function seasonCollect(id, n){
+  const season = seasonById(id); if(!season) return;
+  const occ = seasonOccurrence(season, new Date()); if(!occ || n > occ.through) return;
+  const store = seasonDoorStore(season, occ.key, true);
+  if(!store[n] || typeof store[n] !== "object") store[n] = {};
+  if(!store[n].opened) store[n].opened = Date.now();
+  store[n].collected = true;
+  saveState(); renderSeasons();
+}
+function downloadSeasonKeepsake(id){
+  const season = seasonById(id); if(!season) return;
+  const occ = seasonOccurrence(season, new Date()); if(!occ) return;
+  const THEMES = {
+    dark:    {bg1:"#0f172a", bg2:"#1c2942", a1:"#f59e0b", a2:"#38bdf8", text:"#f1f5f9", muted:"#94a3b8"},
+    sunrise: {bg1:"#fff7ed", bg2:"#ffedd5", a1:"#ea580c", a2:"#d97706", text:"#431407", muted:"#b45309"},
+    ocean:   {bg1:"#ecfeff", bg2:"#cffafe", a1:"#0891b2", a2:"#0284c7", text:"#083344", muted:"#0e7490"}
+  };
+  const th = THEMES[state.theme] || THEMES.dark;
+  const opened = seasonOpenedCount(season, occ), alc = daysElapsed(), smkD = smokeDays();
+  const end = new Date(occ.start); end.setDate(end.getDate() + occ.length - 1);
+  const S = 1080, cv = document.createElement("canvas");
+  cv.width = S; cv.height = S;
+  const x = cv.getContext("2d");
+  const g = x.createLinearGradient(0, 0, S, S);
+  g.addColorStop(0, th.bg1); g.addColorStop(1, th.bg2);
+  x.fillStyle = g; x.fillRect(0, 0, S, S);
+  x.strokeStyle = th.a1; x.lineWidth = 8;
+  x.beginPath(); x.arc(S/2, S/2, 430, 0, Math.PI*2); x.stroke();
+  x.textAlign = "center";
+  x.font = "110px sans-serif";
+  x.fillText(season.icon || "🌱", S/2, 235);
+  x.fillStyle = th.text;
+  let name = String(season.name || "Your season").toUpperCase();
+  let size = 76;
+  x.font = "800 " + size + "px sans-serif";
+  while(x.measureText(name).width > 820 && size > 34){ size -= 6; x.font = "800 " + size + "px sans-serif"; }
+  x.fillText(name, S/2, 390);
+  x.font = "50px sans-serif";
+  const lines = [
+    opened + " of " + occ.length + " doors opened",
+    alc + (alc === 1 ? " day sober" : " days sober")
+  ];
+  if(smkD > 0) lines.push(smkD + (smkD === 1 ? " day smoke-free" : " days smoke-free"));
+  lines.push(fmtShort(occ.start) + " – " + fmtShort(end) + " " + end.getFullYear());
+  let y = 510;
+  lines.forEach(function(l){ x.fillText(l, S/2, y); y += 76; });
+  x.strokeStyle = th.a1; x.lineWidth = 4;
+  x.beginPath(); x.moveTo(S/2 - 150, y + 10); x.lineTo(S/2 + 150, y + 10); x.stroke();
+  x.fillStyle = th.a1; x.font = "700 58px sans-serif";
+  x.fillText("SOBERFOREVER", S/2, y + 75);
+  x.fillStyle = th.muted; x.font = "italic 44px sans-serif";
+  x.fillText("one day at a time", S/2, y + 135);
+  function done(blob){
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "soberforever-season.png";
+    document.body.appendChild(a); a.click(); document.body.removeChild(a);
+    setTimeout(function(){ URL.revokeObjectURL(a.href); }, 2000);
+  }
+  if(cv.toBlob){ cv.toBlob(function(b){ if(b) done(b); }, "image/png"); }
+}
+$("seasonsToday").addEventListener("click", function(e){
+  let t = e.target;
+  while(t && t.getAttribute){
+    const door = t.getAttribute("data-season-door");
+    if(door){ const p = door.split("|"); seasonDoorTap(p[0], +p[1]); return; }
+    const col = t.getAttribute("data-season-collect");
+    if(col){ const p = col.split("|"); seasonCollect(p[0], +p[1]); return; }
+    const keep = t.getAttribute("data-season-keepsake");
+    if(keep){ downloadSeasonKeepsake(keep); return; }
+    t = t.parentNode;
+  }
+});
+function renderSeasonSettings(){
+  const list = $("seasonList"); if(!list) return;
+  const seasons = seasonsList();
+  if(!seasons.length){
+    list.innerHTML = '<p class="muted">No seasons yet. Your first one can be as small as a week.</p>';
+  } else {
+    list.innerHTML = seasons.map(function(season){
+      const occ = seasonOccurrence(season, new Date());
+      const start = keyToDate(season.start);
+      const status = occ ? (occ.phase === "active" ? "Running now — day " + occ.through + " of " + occ.length
+        : occ.phase === "teaser" ? "Starts soon" : "Just finished — keepsake on Today") : "Saved";
+      return '<div class="advpanel" style="margin-top:8px;"><p style="margin:0;"><b>' +
+        esc(season.icon || "🌱") + " " + esc(season.name || "Your season") + "</b> — " +
+        seasonLength(season) + " days from " + fmtShort(start) +
+        (season.repeat === "yearly" ? ", every year" : ", once") + "</p>" +
+        (season.why ? '<p class="muted" style="margin:4px 0;">' + esc(season.why) + "</p>" : "") +
+        '<p class="muted" style="margin:4px 0;">' + esc(status) + '</p>' +
+        '<div class="row"><button type="button" class="small ghost" data-season-edit="' + esc(season.id) + '">Edit</button>' +
+        '<button type="button" class="small ghost" data-season-delete="' + esc(season.id) + '">Delete</button></div></div>';
+    }).join("");
+  }
+  if(!seasonEditingId && !$("seasonStart").value) $("seasonStart").value = todayKey();
+}
+function seasonResetForm(){
+  seasonEditingId = null;
+  $("seasonFormTitle").textContent = "Add a season";
+  $("seasonPreset").value = ""; $("seasonPresetHint").textContent = "";
+  $("seasonName").value = ""; $("seasonIcon").value = "🌱";
+  $("seasonStart").value = todayKey(); $("seasonLength").value = 30;
+  $("seasonWhy").value = ""; $("seasonRepeat").value = "once";
+  $("seasonFormMsg").textContent = "";
+  $("seasonCancel").classList.add("hidden");
+}
+$("seasonPreset").addEventListener("change", function(){
+  const v = $("seasonPreset").value, hint = $("seasonPresetHint");
+  const today = new Date();
+  if(v === "hanukkah"){
+    $("seasonName").value = "Hanukkah"; $("seasonIcon").value = "🕎"; $("seasonLength").value = 8;
+    $("seasonStart").value = ""; $("seasonRepeat").value = "once";
+    hint.textContent = "Hanukkah moves every year, so pick the first night yourself — the app won't guess at it.";
+  } else if(v === "ramadan"){
+    $("seasonName").value = "Ramadan"; $("seasonIcon").value = "🌙"; $("seasonLength").value = 30;
+    $("seasonStart").value = ""; $("seasonRepeat").value = "once";
+    hint.textContent = "Ramadan moves every year, so set the first day yourself — the app won't guess at it.";
+  } else if(v === "lent"){
+    $("seasonName").value = "Lent"; $("seasonIcon").value = "🌿"; $("seasonLength").value = 40;
+    $("seasonStart").value = ""; $("seasonRepeat").value = "once";
+    hint.textContent = "Lent moves with Easter, so set Ash Wednesday yourself.";
+  } else if(v === "january"){
+    $("seasonName").value = "Dry January"; $("seasonIcon").value = "🌱"; $("seasonLength").value = 31;
+    $("seasonStart").value = (today.getMonth() === 0 ? today.getFullYear() : today.getFullYear() + 1) + "-01-01";
+    $("seasonRepeat").value = "yearly"; hint.textContent = "";
+  } else if(v === "first30"){
+    $("seasonName").value = "First 30 days"; $("seasonIcon").value = "🧭"; $("seasonLength").value = 30;
+    $("seasonStart").value = state.soberDate ? localKey(new Date(state.soberDate)) : todayKey();
+    $("seasonRepeat").value = "once"; hint.textContent = "Anchored to your sobriety start date — change it if you'd rather count from today.";
+  } else hint.textContent = "";
+});
+$("seasonSave").addEventListener("click", function(){
+  const name = $("seasonName").value.trim();
+  const start = $("seasonStart").value;
+  const len = parseInt($("seasonLength").value, 10);
+  const msg = $("seasonFormMsg");
+  if(!name){ msg.textContent = "Give the stretch a name first."; return; }
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(start)){ msg.textContent = "Pick the day it starts."; return; }
+  if(!isFinite(len) || len < 1 || len > 366){ msg.textContent = "Length can be 1 to 366 days."; return; }
+  if(!Array.isArray(state.seasons)) state.seasons = [];
+  let season = seasonEditingId ? seasonById(seasonEditingId) : null;
+  if(!season){ season = {id:uid(), doors:{}}; state.seasons.push(season); }
+  season.name = name; season.icon = $("seasonIcon").value || "🌱";
+  season.start = start; season.length = len;
+  season.why = $("seasonWhy").value.trim();
+  season.repeat = $("seasonRepeat").value === "yearly" ? "yearly" : "once";
+  if(!season.doors || typeof season.doors !== "object") season.doors = {};
+  saveState();
+  const savedName = name;
+  seasonResetForm();
+  renderSeasons(); renderSeasonSettings();
+  $("seasonFormMsg").textContent = "Saved “" + savedName + ".” If it's in its window, it's on the Today tab now.";
+});
+$("seasonCancel").addEventListener("click", seasonResetForm);
+$("seasonList").addEventListener("click", function(e){
+  let t = e.target;
+  while(t && t.getAttribute){
+    const edit = t.getAttribute("data-season-edit");
+    if(edit){
+      const season = seasonById(edit); if(!season) return;
+      seasonEditingId = edit;
+      $("seasonFormTitle").textContent = "Edit season";
+      $("seasonPreset").value = ""; $("seasonPresetHint").textContent = "";
+      $("seasonName").value = season.name || ""; $("seasonIcon").value = season.icon || "🌱";
+      $("seasonStart").value = season.start; $("seasonLength").value = seasonLength(season);
+      $("seasonWhy").value = season.why || "";
+      $("seasonRepeat").value = season.repeat === "yearly" ? "yearly" : "once";
+      $("seasonFormMsg").textContent = "Doors you've already opened stay with this season, even if the dates move.";
+      $("seasonCancel").classList.remove("hidden");
+      ensureSectionOpen($("setSeasonsCard"));
+      $("seasonName").scrollIntoView({behavior:state.reduceMotion ? "auto" : "smooth", block:"center"});
+      return;
+    }
+    const del = t.getAttribute("data-season-delete");
+    if(del){
+      const season = seasonById(del); if(!season) return;
+      if(!confirm("Delete “" + (season.name || "this season") + "” and its doors? Everything else stays exactly as it is.")) return;
+      state.seasons = seasonsList().filter(function(x){ return x.id !== del; });
+      delete seasonOpenPanels[del]; delete seasonNotices[del];
+      if(seasonEditingId === del) seasonResetForm();
+      saveState(); renderSeasons(); renderSeasonSettings();
+      return;
+    }
+    t = t.parentNode;
+  }
+});
+
 /* Celebrate a newly reached combined milestone once, reusing the
    celebrated-IDs pattern (comb1, comb7, ...). Earned state is always
    derived from the count in renderTwoQuits, so old saves show correctly
@@ -8105,6 +8652,8 @@ function renderAll(){
   renderTwoQuits();
   renderTwoQuitsStrip();
   renderAdvent();
+  renderSeasons();
+  renderSeasonSettings();
   renderPatterns();
   renderPatternTags();
   renderWeight();
@@ -8136,9 +8685,9 @@ setInterval(function(){
 setInterval(function(){ checkChips(); checkCombBadges(); checkLetters(); checkFitnessBadges(); checkSmokeBadges(); checkBodyMilestones(); }, 60000);
 </script>
 <script>
-// PWA (v1.24): offline service worker + install prompt + tap-to-apply updates.
+// PWA (v1.25): offline service worker + install prompt + tap-to-apply updates.
 // Added 2026-10-20. Self-contained: does not modify the main app script.
-const SF_APP_VERSION='1.24';
+const SF_APP_VERSION='1.25';
 try{var _sv=document.getElementById('sfVerSetup'); if(_sv)_sv.textContent=SF_APP_VERSION;}catch(e){}
 let sfReg=null, sfWaiting=null, sfReloading=false, sfPrompt=null;
 function sfShowBanner(){var b=document.getElementById('sfUpdateBanner'); if(b)b.style.display='block';}
