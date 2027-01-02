@@ -2,10 +2,10 @@
  "days": [
   {
    "date": "2027-01-01",
-   "kcal": 1301,
-   "miles": 0.2,
+   "kcal": 1594,
+   "miles": 0.3,
    "partial": true,
-   "steps": 447
+   "steps": 806
   },
   {
    "date": "2026-12-31",
